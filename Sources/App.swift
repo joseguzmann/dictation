@@ -63,7 +63,7 @@ final class Tuberia {
             } else if let b = borrador {
                 borrador = nil; let previo = sesion
                 lock.unlock()
-                let t = whisper.transcribir(b, prompt: glosario.prompt(contexto: contexto, previo: previo)) ?? ""
+                let t = Tuberia.sinRepetir(whisper.transcribir(b, prompt: glosario.prompt(contexto: contexto, previo: previo), rapido: true) ?? "")
                 lock.lock(); let vigente = gen == generacion && finales.isEmpty; lock.unlock()
                 if vigente, !t.isEmpty, !esBasura(t) {
                     let c = unir(glosario.corregir(t), despuesDe: previo)
@@ -112,6 +112,22 @@ final class Tuberia {
             t = t.prefix(1).lowercased() + t.dropFirst()
         }
         return " " + t
+    }
+
+    /// Con la ventana rápida y audio muy corto, Whisper a veces repite la frase entera
+    /// ("Después. Después. Después."): queda una sola vez.
+    static func sinRepetir(_ t: String) -> String {
+        let pal = t.split(separator: " ").map(String.init)
+        let norm = pal.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let n = pal.count
+        guard n >= 2 else { return t }
+        for largo in 1...(n / 2) where n % largo == 0 {
+            let bloque = Array(norm[0..<largo])
+            if stride(from: largo, to: n, by: largo).allSatisfy({ Array(norm[$0..<($0 + largo)]) == bloque }) {
+                return (t.hasPrefix(" ") ? " " : "") + pal[(n - largo)...].joined(separator: " ")
+            }
+        }
+        return t
     }
 
     /// Lo que Whisper inventa ante silencio o ruido (aprendido de YouTube): se descarta.

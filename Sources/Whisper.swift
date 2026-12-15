@@ -52,20 +52,23 @@ final class Whisper {
     /// Transcribe muestras PCM 16 kHz mono. Bloqueante (se llama desde la cola del transcriptor).
     /// Descarta lo que Whisper inventa sobre ruido: criterio de Whisper, "no hay voz" probable
     /// (no_speech_prob > 0,6) Y texto dudoso (avg_logprob < −0,8) → vacío.
-    func transcribir(_ muestras: [Float], prompt: String) -> String? {
+    /// `rapido`: para los borradores (se reemplazan enseguida). Ventana de ~10 s en vez de 20 si
+    /// la frase entra: ~185 ms en vez de ~350. Más chica que 512 Whisper duplica o inventa.
+    func transcribir(_ muestras: [Float], prompt: String, rapido: Bool = false) -> String? {
         let max = Int(Whisper.maxSegundos * 16000)
-        guard muestras.count > max else { return transcribirUno(muestras, prompt: prompt) }
+        let ctx = rapido && muestras.count <= 9 * 16000 ? 512 : Whisper.ventana
+        guard muestras.count > max else { return transcribirUno(muestras, prompt: prompt, ctx: ctx) }
         // más largo que la ventana: por tramos (si no, Whisper ignoraría el final)
         var partes: [String] = [], i = 0
         while i < muestras.count {
             let j = min(muestras.count, i + max)
-            if let t = transcribirUno(Array(muestras[i..<j]), prompt: prompt), !t.isEmpty { partes.append(t) }
+            if let t = transcribirUno(Array(muestras[i..<j]), prompt: prompt, ctx: Whisper.ventana), !t.isEmpty { partes.append(t) }
             i = j
         }
         return partes.joined(separator: " ")
     }
 
-    private func transcribirUno(_ muestras: [Float], prompt: String) -> String? {
+    private func transcribirUno(_ muestras: [Float], prompt: String, ctx: Int) -> String? {
         let wav = Whisper.wav(muestras)
         let borde = "dictado-\(UUID().uuidString)"
         var cuerpo = Data()
@@ -75,6 +78,7 @@ final class Whisper {
         campo("response_format", "verbose_json")
         campo("temperature", "0.0")
         campo("language", "es")
+        campo("audio_ctx", "\(ctx)")
         if !prompt.isEmpty { campo("prompt", prompt) }
         cuerpo.append("--\(borde)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
         cuerpo.append(wav)

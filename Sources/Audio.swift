@@ -205,7 +205,7 @@ final class Segmentador {
         let seg = Double(frase.count) / Double(Segmentador.tasa)
         if Double(silencio * marco) / Double(Segmentador.tasa) >= pausa || seg >= maxFrase {
             cerrar()
-        } else if desdeBorrador >= 23 && seg > 0.8 {   // ~0,7 s
+        } else if desdeBorrador >= 15 && seg > 0.5 {   // cada ~0,45 s, desde el primer medio segundo
             desdeBorrador = 0
             alBorrador?(frase)
         }
