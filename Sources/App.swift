@@ -189,7 +189,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         seg.alCerrar = { [weak self] m in self?.tuberia.final(m) }
         seg.alBorrador = { [weak self] m in self?.tuberia.borrador(m) }
-        seg.alNivel = { [weak self] x in DispatchQueue.main.async { self?.hud.nivel(x) } }
+        seg.alNivel = { [weak self] x in DispatchQueue.main.async {
+            self?.hud.nivel(x)
+            if x > 0.35 { self?.ultimaVoz = Date() }
+        } }
         mic.alPerderDispositivo = { [weak self] in
             guard let self, self.grabando else { return }
             // el micrófono elegido se desconectó: se abre el que haya y la sesión sigue
@@ -296,8 +299,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if terminarAlSoltar { terminarAlSoltar = false; terminar(); return }
             if case .apretada(let t0) = modo {
                 if Date().timeIntervalSince(t0) < 0.35 {
-                    modo = .fijo
-                    hud.senal(.manosLibres)
+                    // toque corto. Manos libres SÓLO con doble toque: con uno solo se activaba sin
+                    // querer (al usar ⌥ para otra cosa), grababa una conversación y el Enter
+                    // terminó ejecutando lo dictado en una terminal.
+                    if let previo = toqueAnterior, Date().timeIntervalSince(previo) < 0.6 {
+                        toqueAnterior = nil
+                        modo = .fijo; ultimaVoz = Date()
+                        log("doble toque: manos libres")
+                        hud.senal(.manosLibres)
+                    } else {
+                        toqueAnterior = Date()
+                        cancelar()                // un toque suelto no graba nada
+                    }
                 } else { terminar() }
             } else if case .inactivo = modo, grabando { terminar() }
         }
@@ -305,8 +318,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Red de seguridad: si en modo "mantener" el ⌥ ya no está apretado físicamente
     /// (se perdió el evento de soltar), se termina igual.
+    var toqueAnterior: Date?
+    var ultimaVoz = Date()
+
     func vigilar() {
         guard grabando else { return }
+        // manos libres se apaga solo si no hablás por 20 s
+        if case .fijo = modo, Date().timeIntervalSince(ultimaVoz) > 20 {
+            log("manos libres: 20 s sin voz → termino"); terminar(); return
+        }
         if case .apretada(let t0) = modo, Date().timeIntervalSince(t0) > 0.5, !AppDelegate.derechaApretada() {
             log("vigía: ⌥ suelto sin evento → termino"); terminar(); return
         }

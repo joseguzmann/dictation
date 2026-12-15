@@ -20,7 +20,7 @@ open build/Dictado.app     # aparece un 🎙 en la barra de menú
 | gesto | qué hace |
 |---|---|
 | **mantener ⌥ derecho** | dictás mientras la tenés apretada; al soltar termina |
-| **tocar ⌥ derecho** | manos libres: dictás hasta el próximo toque |
+| **doble toque de ⌥ derecho** | manos libres: dictás hasta el próximo toque (o 20 s sin hablar). Un toque suelto no hace nada |
 | **Esc** (manos libres) | cancela |
 | **Enter** (dictando) | termina, espera a que se escriba la última frase y recién ahí manda el Enter (⇧Enter pasa normal) |
 | ⌥ derecho + otra tecla | no dicta (estabas escribiendo un símbolo) |
