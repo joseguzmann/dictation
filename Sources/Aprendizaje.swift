@@ -40,6 +40,8 @@ enum Aprendizaje {
             guard de != al else { continue }
             // mismas letras, otro espaciado: "lang graph" → "LangGraph", "Supaba se" → "Supabase"
             if Glosario.plano(de) == Glosario.plano(al) { out.append(Par(de: de, a: al)); continue }
+            // "Langfuse" → "Lang", "logs" → "lo": no es una corrección, estabas borrando
+            if Glosario.plano(de).hasPrefix(Glosario.plano(al)) { continue }
             // ¿error de oído o cambio de contenido? Un error de oído SUENA parecido,
             // o pone un nombre que Whisper no conocía.
             let sim = Glosario.similitud(Glosario.fonetica(de), Glosario.fonetica(al))
@@ -205,6 +207,7 @@ final class Vigia {
     private var elemento: AXUIElement?
     private var dictado = ""
     private var ultimaVersion: String?
+    private var vistaAntes: String?          // la lectura anterior: sólo cuenta lo que quedó quieto
     private var inicio = Date()
     private var timer: Timer?
     private let glosario: Glosario
@@ -232,7 +235,9 @@ final class Vigia {
         if Date().timeIntervalSince(inicio) > 180 { cerrar(); return }
         guard let v = Aprendizaje.valor(e) else { cerrar(); return }
         if let (tramo, parecido) = Aprendizaje.ubicar(dictado, en: v), parecido >= 0.6 {
-            ultimaVersion = tramo
+            // igual en dos lecturas seguidas (2 s): no estás a mitad de escribir o de borrar
+            if tramo == vistaAntes { ultimaVersion = tramo }
+            vistaAntes = tramo
         } else if ultimaVersion != nil {
             cerrar()                              // ya no está: lo enviaste o lo borraste
         }
@@ -241,7 +246,7 @@ final class Vigia {
     /// Termina de mirar y aprende de la última versión vista. (También al empezar otro dictado.)
     func cerrar() {
         timer?.invalidate(); timer = nil
-        defer { elemento = nil; dictado = ""; ultimaVersion = nil }
+        defer { elemento = nil; dictado = ""; ultimaVersion = nil; vistaAntes = nil }
         guard let editado = ultimaVersion, !dictado.isEmpty else { return }
         alVerificar?(editado)
         guard editado != dictado else { return }
