@@ -28,7 +28,7 @@ enum Reunion {
         for (canal, audio) in [("you", youLimpio), ("them", them)] {
             let seg = Segmentador()
             seg.pausa = 0.8          // en reuniones se corta en pausas más largas: frases más completas
-            seg.maxFrase = 25        // Whisper procesa ventanas de 30 s
+            seg.maxFrase = 19        // la ventana de Whisper es de 20 s (Whisper.ventana)
             seg.minVoz = 20          // 0,6 s de voz: menos que eso en una reunión suele ser ruido
             seg.alCerrar = { f in frases.append(Frase(canal: canal, inicio: Double(seg.inicioFrase) / 16000, audio: f)) }
             var i = 0

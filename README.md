@@ -22,6 +22,7 @@ open build/Dictado.app     # aparece un 🎙 en la barra de menú
 | **mantener ⌥ derecho** | dictás mientras la tenés apretada; al soltar termina |
 | **tocar ⌥ derecho** | manos libres: dictás hasta el próximo toque |
 | **Esc** (manos libres) | cancela |
+| **Enter** (dictando) | termina, espera a que se escriba la última frase y recién ahí manda el Enter (⇧Enter pasa normal) |
 | ⌥ derecho + otra tecla | no dicta (estabas escribiendo un símbolo) |
 | **⇧ + ⌥ derecho** | aprende de lo que tengas **seleccionado** (ver "Cómo aprende") |
 
@@ -30,6 +31,10 @@ escribe un borrador de la frase en curso, y en cada pausa (~0,6 s) se reemplaza 
 final (sólo se borra y reescribe la parte que cambió). La única señal en pantalla es un punto
 chico abajo al centro: rojo que late con tu voz, con aro en manos libres, gris mientras
 termina de escribir. Cancelar (Esc) borra el borrador que había quedado.
+
+**Velocidad:** Whisper corre con una ventana de audio de 20 s (`-ac 1024`) en vez de 30: cada
+frase tarda ~360 ms en vez de ~540–900 ms, con el mismo resultado en `eval/`. Por eso ninguna
+frase pasa de 19 s; un audio más largo se transcribe por tramos.
 
 **Primera vez:** macOS pide *Micrófono* y *Accesibilidad* (Ajustes › Privacidad y seguridad ›
 Accesibilidad › Dictado). Accesibilidad hace falta para la tecla global y para escribir en otras

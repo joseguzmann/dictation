@@ -212,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, !self.grabando else { return }
             self.reemplazarProvisional(con: "")    // un borrador sin frase final no queda escrito
             self.hud.esconder(en: 0.2)
+            self.soltarEnter()
         }
 
         // glosario siempre al día: si tiene más de 20 h y no estás dictando, se rearma solo
@@ -219,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.rearmarSiViejo() }
 
         NSEvent.addGlobalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] e in self?.tecla(e) }
+        armarTapEnter()
         NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] e in self?.tecla(e); return e }
 
         DispatchQueue.global().async {
@@ -389,6 +391,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.vigilar() }
         item.button?.image = AppDelegate.icono("mic.fill")
         hud.senal(.grabando)
+    }
+
+    // MARK: Enter cierra el dictado
+
+    /// Enter mientras dictás: se RETIENE, se cierra el dictado, se espera a que se escriba la
+    /// última frase y recién ahí se manda el Enter. Si pasara directo, el chat enviaría el
+    /// mensaje sin la última frase y ésta caería después en la caja vacía.
+    /// Esc en manos libres también se retiene: es para cancelar el dictado, no para tu app.
+    var dictando: Bool { grabando || tuberia.ocupada || !provisional.isEmpty }
+    var enterPendiente = false
+    private var turnoEnter = 0
+    private var tapEnter: CFMachPort?
+
+    func armarTapEnter() {
+        let mascara = CGEventMask(1 << CGEventType.keyDown.rawValue)
+        let yo = Unmanaged.passUnretained(self).toOpaque()
+        tapEnter = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                     eventsOfInterest: mascara, callback: { _, tipo, evento, ctx in
+            let app = Unmanaged<AppDelegate>.fromOpaque(ctx!).takeUnretainedValue()
+            if tipo == .tapDisabledByTimeout || tipo == .tapDisabledByUserInput {
+                if let t = app.tapEnter { CGEvent.tapEnable(tap: t, enable: true) }
+                return Unmanaged.passUnretained(evento)
+            }
+            return app.filtrar(evento) ? nil : Unmanaged.passUnretained(evento)
+        }, userInfo: yo)
+        guard let t = tapEnter else { log("no pude escuchar Enter (¿Accesibilidad?)"); return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, t, 0), .commonModes)
+        CGEvent.tapEnable(tap: t, enable: true)
+    }
+
+    /// true = el evento se retiene (no llega a tu app).
+    func filtrar(_ e: CGEvent) -> Bool {
+        guard e.getIntegerValueField(.eventSourceUserData) != Escritor.marca, dictando else { return false }
+        let codigo = e.getIntegerValueField(.keyboardEventKeycode)
+        let otros = e.flags.intersection([.maskShift, .maskCommand, .maskControl])
+        if (codigo == 36 || codigo == 76) && otros.isEmpty {        // Return / Enter del teclado numérico
+            log("Enter: cierro el dictado y lo mando al terminar de escribir")
+            enterPendiente = true
+            turnoEnter += 1
+            let turno = turnoEnter
+            terminar()
+            if !tuberia.ocupada { soltarEnter() }
+            // por si algo se traba: a los 6 s se manda igual (sólo si es el mismo Enter)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                if self?.turnoEnter == turno { self?.soltarEnter() }
+            }
+            return true
+        }
+        if codigo == 53, case .fijo = modo {                         // Esc en manos libres
+            log("Esc: cancelo"); cancelar(); return true
+        }
+        return false
+    }
+
+    func soltarEnter() {
+        guard enterPendiente else { return }
+        enterPendiente = false
+        // un respiro para que la app procese las últimas letras tecleadas
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { Escritor.tecla(36) }
     }
 
     func terminar() {

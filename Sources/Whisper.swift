@@ -3,7 +3,14 @@ import Foundation
 /// whisper.cpp corriendo como servidor LOCAL (127.0.0.1): el modelo queda cargado en la
 /// GPU y cada frase tarda ~0,5 s. Nada sale de la máquina.
 final class Whisper {
-    static let puerto = 8178
+    /// Ventana de audio del codificador: 1024 cuadros = 20,48 s (el máximo es 1500 = 30 s).
+    /// Whisper siempre procesaba 30 s aunque la frase durara 2: con 1024 cada frase tarda
+    /// ~360 ms en vez de ~540-900 ms, y el texto sale igual o mejor (medido con eval/).
+    /// Nada puede mandar más de `maxSegundos` de una vez: lo largo se parte en tramos.
+    static let ventana = 1024
+    static let maxSegundos = 20.0
+    /// 8177 y no 8178: un servidor viejo en 8178 (sin la ventana corta) se reusaba tal cual.
+    static let puerto = 8177
     static let modelo = NSString(string: "~/Library/Caches/whisper.cpp/ggml-large-v3-turbo.bin").expandingTildeInPath
     static let binario = "/opt/homebrew/bin/whisper-server"
 
@@ -16,7 +23,7 @@ final class Whisper {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Whisper.binario)
         p.arguments = ["-m", Whisper.modelo, "--host", "127.0.0.1", "--port", "\(Whisper.puerto)",
-                       "-l", "es", "-nt", "-sns", "-t", "6"]
+                       "-l", "es", "-nt", "-sns", "-t", "6", "-ac", "\(Whisper.ventana)"]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
         try p.run()
@@ -46,6 +53,19 @@ final class Whisper {
     /// Descarta lo que Whisper inventa sobre ruido: criterio de Whisper, "no hay voz" probable
     /// (no_speech_prob > 0,6) Y texto dudoso (avg_logprob < −0,8) → vacío.
     func transcribir(_ muestras: [Float], prompt: String) -> String? {
+        let max = Int(Whisper.maxSegundos * 16000)
+        guard muestras.count > max else { return transcribirUno(muestras, prompt: prompt) }
+        // más largo que la ventana: por tramos (si no, Whisper ignoraría el final)
+        var partes: [String] = [], i = 0
+        while i < muestras.count {
+            let j = min(muestras.count, i + max)
+            if let t = transcribirUno(Array(muestras[i..<j]), prompt: prompt), !t.isEmpty { partes.append(t) }
+            i = j
+        }
+        return partes.joined(separator: " ")
+    }
+
+    private func transcribirUno(_ muestras: [Float], prompt: String) -> String? {
         let wav = Whisper.wav(muestras)
         let borde = "dictado-\(UUID().uuidString)"
         var cuerpo = Data()

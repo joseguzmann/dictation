@@ -135,7 +135,7 @@ final class Segmentador {
     static let tasa = 16000
     private let marco = 480                          // 30 ms
     var pausa: Double = 0.6                          // segundos de silencio que cierran la frase
-    var maxFrase: Double = 20
+    var maxFrase: Double = 19                     // < Whisper.maxSegundos (incluye los 200 ms previos)
     var minVoz = 8                                   // marcos de 30 ms con voz para que cuente como frase
 
     var alCerrar: (([Float]) -> Void)?

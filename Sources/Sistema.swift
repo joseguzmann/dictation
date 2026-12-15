@@ -32,6 +32,17 @@ enum Escritor {
 }
 
 extension Escritor {
+    /// Una tecla suelta (p. ej. 36 = Return), marcada como propia.
+    static func tecla(_ codigo: CGKeyCode) {
+        let src = CGEventSource(stateID: .privateState)
+        for abajo in [true, false] {
+            guard let e = CGEvent(keyboardEventSource: src, virtualKey: codigo, keyDown: abajo) else { continue }
+            e.flags = []
+            e.setIntegerValueField(.eventSourceUserData, value: marca)
+            e.post(tap: .cgSessionEventTap)
+        }
+    }
+
     /// Borra `n` caracteres hacia atrás (tecla ⌫), para reescribir el borrador.
     static func borrar(_ n: Int) {
         guard n > 0 else { return }

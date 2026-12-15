@@ -22,13 +22,13 @@ filas = [l.rstrip("\n").split("\t") for l in open(os.path.join(AQUI, "frases.tsv
          if l.strip() and not l.startswith("#")]
 # un solo servidor para toda la corrida (cada llamada al binario lo reusa)
 servidor = None
-if subprocess.run(["curl", "-s", "-o", "/dev/null", "127.0.0.1:8178/"]).returncode != 0:
+if subprocess.run(["curl", "-s", "-o", "/dev/null", "127.0.0.1:8177/"]).returncode != 0:
     servidor = subprocess.Popen(["/opt/homebrew/bin/whisper-server", "-m",
                                  os.path.expanduser("~/Library/Caches/whisper.cpp/ggml-large-v3-turbo.bin"),
-                                 "--host", "127.0.0.1", "--port", "8178", "-l", "es", "-nt", "-sns", "-t", "6"],
+                                 "--host", "127.0.0.1", "--port", "8177", "-l", "es", "-nt", "-sns", "-t", "6", "-ac", "1024"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     import time
-    while subprocess.run(["curl", "-s", "-o", "/dev/null", "127.0.0.1:8178/"]).returncode != 0:
+    while subprocess.run(["curl", "-s", "-o", "/dev/null", "127.0.0.1:8177/"]).returncode != 0:
         time.sleep(0.2)
 configs = [("sin glosario", ["--sin-glosario", "--sin-correccion"]),
            ("prompt", ["--sin-correccion"]),
