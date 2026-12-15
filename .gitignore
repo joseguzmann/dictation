@@ -1,0 +1,14 @@
+build/
+# generados desde los workspaces: juntan nombres de clientes y de becas
+glosario/glosario.json
+glosario/comunes.txt
+glosario/ortografia
+# audio: sintético (regenerable) y tu voz (privada)
+eval/audio/
+eval/mios/
+# tus listas: nombran clientes, proyectos y becas. Al repo van los *.ejemplo.*
+fuentes.tsv
+correcciones.tsv
+glosario/extra.txt
+glosario/excluir.txt
+eval/frases.tsv

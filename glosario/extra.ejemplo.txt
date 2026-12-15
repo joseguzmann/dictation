@@ -1,0 +1,4 @@
+# Términos que siempre van al glosario (uno por línea), aunque no aparezcan en tus carpetas.
+YouTrack
+Langfuse
+Claude Code

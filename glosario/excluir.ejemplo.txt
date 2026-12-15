@@ -1,0 +1,1 @@
+# Palabras que el constructor saca aunque aparezcan en tus carpetas (errores de tipeo, basura).

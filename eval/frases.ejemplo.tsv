@@ -1,0 +1,6 @@
+# id	voz	contexto	frase	términos que tienen que salir bien (coma)
+# Copiá a frases.tsv y poné frases con TUS términos; "contexto" = un nombre de fuentes.tsv o "-".
+01	Paulina	-	Revisá el ticket en YouTrack y después hacé el deploy a staging.	YouTrack,deploy,staging
+02	Paulina	-	Let's check the Supabase logs, porque el webhook está fallando.	Supabase,webhook
+03	Paulina	-	Pasame las trazas de Langfuse del último run, please.	Langfuse,run,please
+04	Samantha	-	We need to migrate the LangGraph agent before Friday.	LangGraph

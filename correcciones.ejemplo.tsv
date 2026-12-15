@@ -1,0 +1,7 @@
+# Correcciones de nombres propios y jerga, aplicadas al escribir la línea.
+# formato:  loquesale <TAB> loquedebeser      (sin distinguir mayúsculas)
+# Agregá acá lo que veas mal seguido. Se lee al arrancar.
+you track	YouTrack
+su pavase	Supabase
+lang graph	LangGraph
+cloud code	Claude Code

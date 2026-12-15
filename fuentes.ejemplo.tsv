@@ -1,0 +1,8 @@
+# Fuentes del glosario. Una línea por workspace:
+#   nombre <TAB> claves (coma) <TAB> carpetas (coma, ~ permitido)
+# "claves" son textos que, si aparecen en el título de la ventana activa (o en el nombre
+# de una reunión de Acta), hacen que ese workspace mande en el prompt (contexto).
+# Copiá este archivo a fuentes.tsv (build.sh lo hace la primera vez) y poné tus carpetas.
+# Correr ./glosario/construir.py después de editar.
+mi-proyecto	mi-proyecto,miproyecto	~/dev/mi-proyecto
+notas	notas,apuntes	~/Documents/notas
