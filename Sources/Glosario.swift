@@ -141,8 +141,11 @@ final class Glosario {
     func prompt(contexto: Workspace?, previo: String, maxTerminos: Int = 60) -> String {
         var orden: [String] = []
         var vistos = Set<String>()
-        let ctx = Array((contexto?.terminos ?? []).prefix(35))
-        for t in global where orden.count < maxTerminos - ctx.count {
+        // los nombres de carpeta en minúscula con guion (agent-evals-architecture, eval-gate) no van:
+        // Whisper imita el estilo y escribe "input-guard". La corrección igual los conoce.
+        func esSlug(_ t: String) -> Bool { t.contains("-") && t == t.lowercased() }
+        let ctx = Array((contexto?.terminos ?? []).filter { !esSlug($0) }.prefix(35))
+        for t in global where orden.count < maxTerminos - ctx.count && !esSlug(t) {
             if !ctx.contains(t), vistos.insert(t.lowercased()).inserted { orden.append(t) }
         }
         orden.reverse()                                   // menos importante primero
@@ -159,8 +162,26 @@ final class Glosario {
 
     // MARK: corrección
 
+    /// Whisper a veces une con guion lo que dijiste por separado ("13-valds"), sobre todo si el
+    /// vocabulario tiene muchos nombres con guion (por eso ésos ya no van al prompt).
+    func sinGuionesInventados(_ t: String) -> String {
+        let re = try! NSRegularExpression(pattern: "(?<![\\p{L}\\p{N}/_.-])([\\p{L}\\p{N}]+)-([\\p{L}\\p{N}]+)(?![\\p{L}\\p{N}/_-])")
+        var s = t
+        for m in re.matches(in: t, range: NSRange(t.startIndex..., in: t)).reversed() {
+            guard let todo = Range(m.range, in: t), let ra = Range(m.range(at: 1), in: t), let rb = Range(m.range(at: 2), in: t) else { continue }
+            let a = String(t[ra]), b = String(t[rb])
+            if formaPorPlano[Glosario.plano(a + b)] != nil { continue }          // es tuyo: flow-core, pet-vet
+            // sólo "13-valds": número + palabra en minúscula de 4+ letras. No "26-nov", "SPEC-293",
+            // "CA-4" ni compuestos como "off-domain" (medido con eval/falsos.py sobre tu texto real)
+            if a.allSatisfy(\.isNumber), b.count >= 4, b == b.lowercased(), b.allSatisfy(\.isLetter) {
+                s.replaceSubrange(todo, with: a + " " + b)
+            }
+        }
+        return s
+    }
+
     func corregir(_ entrada: String) -> String {
-        var s = entrada
+        var s = sinGuionesInventados(entrada)
         for (re, r) in exactos {
             s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s),
                                             withTemplate: NSRegularExpression.escapedTemplate(for: r))
@@ -236,6 +257,8 @@ final class Glosario {
         // "full-stack", "production-grade": compuesto de palabras comunes = palabra común
         let esConocida: (String) -> Bool = { w in
             if self.terminosSet.contains(Glosario.plano(w)) { return true }
+            // "e-mail": sin el guion es una palabra real
+            if w.contains("-"), self.esPalabraReal(w.replacingOccurrences(of: "-", with: "")) { return true }
             // "U-Track": una letra suelta no cuenta como palabra
             return w.split(separator: "-").allSatisfy { $0.count >= 2 && self.esPalabraReal(String($0)) }
         }
