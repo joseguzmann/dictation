@@ -176,8 +176,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         seg.alNivel = { [weak self] x in DispatchQueue.main.async { self?.hud.nivel(x) } }
         mic.alPerderDispositivo = { [weak self] in
             guard let self, self.grabando else { return }
-            // Bluetooth cambia de modo al abrir el micrófono: se reabre y la sesión sigue
-            self.log("cambió el dispositivo de audio: reabro el micrófono")
+            // el micrófono elegido se desconectó: se abre el que haya y la sesión sigue
+            self.log("se desconectó el micrófono: abro otro")
             do { try self.mic.iniciar() } catch {
                 self.log("no pude reabrir: \(error)"); self.terminar()
             }

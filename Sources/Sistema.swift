@@ -72,6 +72,7 @@ enum Contexto {
 final class HUD {
     private let panel: NSPanel
     private let fondo = NSView()
+    var vistaParaPrueba: NSView { fondo }
     private let punto = NSView()
     private let estado = NSTextField(labelWithString: "")
     private let texto = NSTextField(labelWithString: "")
@@ -132,6 +133,8 @@ final class HUD {
             fondo.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.12).cgColor
             punto.layer?.backgroundColor = NSColor.systemRed.cgColor
             for v in barras { v.isHidden = true }
+            luz.isHidden = true
+            reloj?.invalidate(); reloj = nil
         }
         estado.stringValue = e
         texto.stringValue = t
@@ -150,48 +153,70 @@ final class HUD {
     }
 
     enum Senal { case grabando, manosLibres, procesando }
-    private var barras: [NSView] = []
+    private var barras: [CALayer] = []
     private var modoSenal = false
     private var senalActual = Senal.grabando
-    private let anchoSenal: CGFloat = 58, altoSenal: CGFloat = 26
+    private var objetivo: CGFloat = 0, suave: CGFloat = 0, fase: CGFloat = 0
+    private var reloj: Timer?
+    private let luz = CALayer()                       // punto rojo a la izquierda: "grabando"
+    let anchoSenal: CGFloat = 104, altoSenal: CGFloat = 28
+    private let nBarras = 13
 
-    /// Mientras dictás: una píldora chica sin texto (el texto va en tu app), con barras que se
-    /// mueven con tu voz. Rojo = escuchando (borde rojo = manos libres); gris = terminando.
+    /// Mientras dictás: una cápsula negra con una onda blanca que sigue tu voz, sin texto (el
+    /// texto va en tu app). Punto rojo = escuchando; borde rojo = manos libres; gris = terminando.
     func senal(_ s: Senal) {
         ocultar?.cancel()
         senalActual = s
         estado.isHidden = true; texto.isHidden = true; punto.isHidden = true
+        guard let capa = fondo.layer else { return }
         if barras.isEmpty {
-            for _ in 0..<5 {
-                let v = NSView(); v.wantsLayer = true; v.layer?.cornerRadius = 1.5
-                fondo.addSubview(v); barras.append(v)
+            for _ in 0..<nBarras {
+                let b = CALayer(); b.cornerRadius = 1.25
+                capa.addSublayer(b); barras.append(b)
             }
+            luz.cornerRadius = 3.5
+            capa.addSublayer(luz)
         }
-        let color = s == .procesando ? NSColor.systemGray : NSColor.systemRed
-        for v in barras { v.isHidden = false; v.layer?.backgroundColor = color.cgColor }
-        fondo.layer?.cornerRadius = altoSenal / 2
-        fondo.layer?.backgroundColor = NSColor(calibratedWhite: 0.08, alpha: 0.92).cgColor
-        fondo.layer?.borderWidth = s == .manosLibres ? 1.5 : 0.5
-        fondo.layer?.borderColor = (s == .manosLibres ? NSColor.systemRed : NSColor(calibratedWhite: 1, alpha: 0.25)).cgColor
+        for b in barras { b.isHidden = false; b.backgroundColor = NSColor(white: 1, alpha: s == .procesando ? 0.4 : 0.95).cgColor }
+        luz.isHidden = false
+        luz.backgroundColor = (s == .procesando ? NSColor.systemGray : NSColor.systemRed).cgColor
+        capa.cornerRadius = altoSenal / 2
+        capa.backgroundColor = NSColor(white: 0.02, alpha: 0.9).cgColor
+        capa.borderWidth = s == .manosLibres ? 1.5 : 1
+        capa.borderColor = (s == .manosLibres ? NSColor.systemRed.withAlphaComponent(0.9) : NSColor(white: 1, alpha: 0.18)).cgColor
         let pantalla = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         if let f = pantalla?.visibleFrame {
             panel.setFrame(NSRect(x: f.midX - anchoSenal / 2, y: f.minY + 46, width: anchoSenal, height: altoSenal), display: true)
         }
         fondo.frame = NSRect(x: 0, y: 0, width: anchoSenal, height: altoSenal)
+        luz.frame = NSRect(x: 12, y: altoSenal / 2 - 3.5, width: 7, height: 7)
         modoSenal = true
-        dibujarBarras(s == .procesando ? 0.15 : 0.05)
+        if s == .procesando { objetivo = 0 }
+        dibujar()
+        if reloj == nil {
+            reloj = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in self?.dibujar() }
+        }
         panel.orderFrontRegardless()
     }
 
-    private func dibujarBarras(_ n: CGFloat) {
-        let pesos: [CGFloat] = [0.55, 0.85, 1, 0.8, 0.6]
-        let ancho: CGFloat = 3, sep: CGFloat = 4
-        let x0 = (anchoSenal - (5 * ancho + 4 * sep)) / 2
-        for (i, v) in barras.enumerated() {
-            let azar = CGFloat.random(in: 0.75...1.0)
-            let h = max(4, min(altoSenal - 10, 4 + (altoSenal - 12) * n * pesos[i] * azar * 1.6))
-            v.frame = NSRect(x: x0 + CGFloat(i) * (ancho + sep), y: (altoSenal - h) / 2, width: ancho, height: h)
+    /// Un cuadro de la onda: alturas que viajan (seno) moduladas por el nivel suavizado.
+    func dibujar() {
+        suave += (objetivo - suave) * (objetivo > suave ? 0.5 : 0.15)
+        fase += senalActual == .procesando ? 0.12 : 0.35
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        let ancho: CGFloat = 2.5, sep: CGFloat = 2.5
+        let total = CGFloat(nBarras) * ancho + CGFloat(nBarras - 1) * sep
+        let x0: CGFloat = 26 + (anchoSenal - 26 - 14 - total) / 2, maxH = altoSenal - 10
+        for (i, b) in barras.enumerated() {
+            let pos = CGFloat(i) / CGFloat(nBarras - 1)               // 0…1
+            let envolvente = sin(pos * .pi) * 0.75 + 0.25            // más alto al centro
+            let onda = 0.55 + 0.45 * sin(fase + CGFloat(i) * 0.9)
+            let reposo: CGFloat = senalActual == .procesando ? 0.18 * onda : 0.08
+            let n = max(reposo, suave * envolvente * onda)
+            let h = max(2.5, maxH * min(1, n))
+            b.frame = CGRect(x: x0 + CGFloat(i) * (ancho + sep), y: (altoSenal - h) / 2, width: ancho, height: h)
         }
+        CATransaction.commit()
     }
 
     func borrador(_ t: String) {
@@ -202,7 +227,7 @@ final class HUD {
 
     /// Nivel del micrófono 0…1: el punto late (opacidad y tamaño).
     func nivel(_ x: Float) {
-        if modoSenal { if senalActual != .procesando { dibujarBarras(CGFloat(max(0, min(1, x)))) }; return }
+        if modoSenal { if senalActual != .procesando { objetivo = CGFloat(max(0, min(1, x))) }; return }
         guard !punto.isHidden else { return }
         let n = CGFloat(max(0, min(1, x)))
         punto.alphaValue = 0.45 + 0.55 * n
@@ -214,7 +239,9 @@ final class HUD {
 
     func esconder(en s: Double = 0) {
         ocultar?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.panel.orderOut(nil) }
+        let w = DispatchWorkItem { [weak self] in
+            self?.panel.orderOut(nil); self?.reloj?.invalidate(); self?.reloj = nil; self?.objetivo = 0; self?.suave = 0
+        }
         ocultar = w
         DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: w)
     }

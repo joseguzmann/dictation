@@ -4,13 +4,14 @@ import AudioToolbox
 
 /// Micrófono → muestras Float 16 kHz mono.
 ///
-/// Un AVAudioEngine NUEVO por grabación, destruido al terminar. Con auriculares Bluetooth
-/// (WI-C310) el formato del dispositivo cambia entre sesiones (16 kHz en modo manos libres,
-/// otro al soltarlo) y un engine reusado arrancaba con el formato viejo: la 2ª grabación
-/// fallaba y el micrófono quedaba tomado.
-final class Microfono {
-    private var engine: AVAudioEngine?
+/// Con AVCaptureSession, que abre SÓLO la entrada. AVAudioEngine también tomaba la salida:
+/// al cambiar de micrófono reconfiguraba los audífonos, macOS avisaba "cambió la
+/// configuración", se reabría, y en bucle (25 veces en 6 s): el audio que estabas
+/// escuchando se cortaba y no se grababa nada.
+final class Microfono: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
+    private var sesion: AVCaptureSession?
     private var observador: NSObjectProtocol?
+    private let cola = DispatchQueue(label: "dictado.mic")
     var alRecibir: (([Float]) -> Void)?
     var alPerderDispositivo: (() -> Void)?
 
@@ -23,48 +24,62 @@ final class Microfono {
     }
     private(set) var dispositivo = "predeterminado"
 
+    private func elegir() -> AVCaptureDevice? {
+        let pred = AVCaptureDevice.default(for: .audio)
+        guard Microfono.usarMicDeLaMac, Microfono.entradaEsBluetooth() else { return pred }
+        let integrados = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone], mediaType: .audio,
+                                                          position: .unspecified).devices
+        if let mac = Microfono.micIntegrado(),
+           let d = integrados.first(where: { $0.localizedName == mac.nombre }) { return d }
+        return integrados.first(where: { !$0.uniqueID.contains(":input") && $0.transportType == Int32(kAudioDeviceTransportTypeBuiltIn) }) ?? pred
+    }
+
     func iniciar() throws {
         detener()
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        dispositivo = "predeterminado"
-        if Microfono.usarMicDeLaMac, Microfono.entradaEsBluetooth(), let mac = Microfono.micIntegrado(),
-           var id = Optional(mac.id), let au = input.audioUnit {
-            let r = AudioUnitSetProperty(au, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                         &id, UInt32(MemoryLayout<AudioDeviceID>.size))
-            if r == noErr { dispositivo = mac.nombre }
+        guard let disp = elegir() else {
+            throw NSError(domain: "dictado", code: 3, userInfo: [NSLocalizedDescriptionKey: "no hay micrófono disponible"])
         }
-        let fmt = input.inputFormat(forBus: 0)
-        guard fmt.sampleRate > 0, fmt.channelCount > 0 else {
-            throw NSError(domain: "dictado", code: 3, userInfo: [NSLocalizedDescriptionKey: "el micrófono no está disponible (\(fmt))"])
+        dispositivo = disp.localizedName
+        let s = AVCaptureSession()
+        let entrada = try AVCaptureDeviceInput(device: disp)
+        guard s.canAddInput(entrada) else {
+            throw NSError(domain: "dictado", code: 4, userInfo: [NSLocalizedDescriptionKey: "no puedo usar \(disp.localizedName)"])
         }
-        let destino = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
-        guard let conv = AVAudioConverter(from: fmt, to: destino) else {
-            throw NSError(domain: "dictado", code: 2, userInfo: [NSLocalizedDescriptionKey: "no puedo convertir \(fmt)"])
+        s.addInput(entrada)
+        let salida = AVCaptureAudioDataOutput()
+        salida.audioSettings = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000,
+                                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 32,
+                                AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false]
+        salida.setSampleBufferDelegate(self, queue: cola)
+        guard s.canAddOutput(salida) else {
+            throw NSError(domain: "dictado", code: 2, userInfo: [NSLocalizedDescriptionKey: "no puedo leer el micrófono"])
         }
-        input.installTap(onBus: 0, bufferSize: 2048, format: fmt) { [weak self] buf, _ in
-            let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / fmt.sampleRate + 64)
-            guard let out = AVAudioPCMBuffer(pcmFormat: destino, frameCapacity: cap) else { return }
-            var entregado = false
-            var err: NSError?
-            conv.convert(to: out, error: &err) { _, estado in
-                if entregado { estado.pointee = .noDataNow; return nil }
-                entregado = true; estado.pointee = .haveData; return buf
-            }
-            guard err == nil, let p = out.floatChannelData?[0], out.frameLength > 0 else { return }
-            self?.alRecibir?(Array(UnsafeBufferPointer(start: p, count: Int(out.frameLength))))
-        }
-        // si el dispositivo cambia en plena grabación (Bluetooth que se reconecta), el engine se
-        // detiene solo: se avisa para cerrar la sesión limpia en vez de quedar "grabando" en falso
-        observador = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange,
-                                                            object: engine, queue: .main) { [weak self] _ in
+        s.addOutput(salida)
+        // sólo si el micrófono ELEGIDO se desconecta (no ante cualquier cambio de audio)
+        observador = NotificationCenter.default.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification,
+                                                            object: disp, queue: .main) { [weak self] _ in
             self?.alPerderDispositivo?()
         }
-        engine.prepare()
-        do { try engine.start() } catch {
-            input.removeTap(onBus: 0); engine.stop(); throw error
-        }
-        self.engine = engine
+        s.startRunning()
+        sesion = s
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sb: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let bloque = CMSampleBufferGetDataBuffer(sb) else { return }
+        var largo = 0
+        var p: UnsafeMutablePointer<Int8>?
+        guard CMBlockBufferGetDataPointer(bloque, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &largo,
+                                          dataPointerOut: &p) == kCMBlockBufferNoErr, let p else { return }
+        let n = largo / MemoryLayout<Float>.size
+        guard n > 0 else { return }
+        let m = p.withMemoryRebound(to: Float.self, capacity: n) { Array(UnsafeBufferPointer(start: $0, count: n)) }
+        alRecibir?(m)
+    }
+
+    func detener() {
+        if let o = observador { NotificationCenter.default.removeObserver(o); observador = nil }
+        sesion?.stopRunning()                         // suelta el dispositivo: se apaga el indicador
+        sesion = nil
     }
 
     // MARK: dispositivos (CoreAudio)
@@ -109,14 +124,6 @@ final class Microfono {
         return nil
     }
 
-    func detener() {
-        if let o = observador { NotificationCenter.default.removeObserver(o); observador = nil }
-        guard let e = engine else { return }
-        e.inputNode.removeTap(onBus: 0)
-        e.stop()
-        e.reset()
-        engine = nil                                  // suelta el dispositivo: se apaga el indicador
-    }
 }
 
 /// Corta el audio en frases usando las pausas (detector de voz por energía).
@@ -178,7 +185,7 @@ final class Segmentador {
         if calibrados < 6 { ruido = min(calibrados == 0 ? db : min(ruido, db), -45); calibrados += 1 }
         else if !enFrase || db < ruido + 6 { ruido += (db < ruido ? 0.3 : 0.02) * (db - ruido) }
         let esVoz = db > max(ruido + 11, -52)
-        alNivel?(max(0, min(1, (db + 60) / 45)))
+        alNivel?(max(0, min(1, (db - ruido - 4) / 26)))     // relativo al ruido de la sala
 
         if !enFrase {
             previo.append(f); if previo.count > 10 { previo.removeFirst() }
