@@ -32,6 +32,27 @@ enum Escritor {
 }
 
 extension Escritor {
+    /// Pega el texto (⌘V) y después devuelve el portapapeles como estaba.
+    static func pegar(_ s: String) {
+        let pb = NSPasteboard.general
+        let antes = pb.pasteboardItems?.compactMap { item -> NSPasteboardItem? in
+            let copia = NSPasteboardItem()
+            for t in item.types { if let d = item.data(forType: t) { copia.setData(d, forType: t) } }
+            return copia
+        } ?? []
+        pb.clearContents(); pb.setString(s, forType: .string)
+        let src = CGEventSource(stateID: .privateState)
+        for abajo in [true, false] {
+            guard let e = CGEvent(keyboardEventSource: src, virtualKey: 9, keyDown: abajo) else { continue }   // V
+            e.flags = .maskCommand
+            e.setIntegerValueField(.eventSourceUserData, value: marca)
+            e.post(tap: .cgSessionEventTap)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            pb.clearContents(); if !antes.isEmpty { pb.writeObjects(antes) }
+        }
+    }
+
     /// Una tecla suelta (p. ej. 36 = Return), marcada como propia.
     static func tecla(_ codigo: CGKeyCode) {
         let src = CGEventSource(stateID: .privateState)

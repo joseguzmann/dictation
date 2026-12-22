@@ -112,7 +112,11 @@ enum Aprendizaje {
     /// Suma los pares a candidatas; los que llegan a 2 (o manuales) pasan a aprendidas.
     /// Devuelve los que se aprendieron ahora.
     @discardableResult
+    /// Tiene al menos una letra o número (no "", "┃", "→", "$0.06").
+    static func esTexto(_ s: String) -> Bool { s.contains { $0.isLetter } }
+
     static func registrar(_ pares: [Par], manual: Bool) -> [Par] {
+        let pares = pares.filter { esTexto($0.de) && esTexto($0.a) }
         guard !pares.isEmpty else { return [] }
         var cand = leerTSV(candidatasURL)          // de → (a, veces)
         let ya = Set(leerTSV(Glosario.aprendidasURL).map { Par(de: $0.key, a: $0.value.0) })

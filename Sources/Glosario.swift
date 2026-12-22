@@ -92,8 +92,9 @@ final class Glosario {
         for (url, esAprendida) in [(dir.appendingPathComponent("correcciones.tsv"), false), (Glosario.aprendidasURL, true)] {
             guard let c = try? String(contentsOf: url, encoding: .utf8) else { continue }
             for linea in c.split(separator: "\n") where !linea.hasPrefix("#") {
-                let p = linea.split(separator: "\t").map(String.init)
-                guard p.count >= 2, !p[0].isEmpty else { continue }
+                // sin omitir columnas vacías: "\t┃\tfecha" corría la fecha al lugar del destino
+                let p = linea.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+                guard p.count >= 2, Aprendizaje.esTexto(p[0]), Aprendizaje.esTexto(p[1]) else { continue }
                 let destino = p[1].trimmingCharacters(in: .whitespaces)
                 // no dentro de códigos: "SB-5302" no es un CV
                 let pat = "(?<![\\p{L}\\p{N}-])" + NSRegularExpression.escapedPattern(for: p[0]) + "(?![\\p{L}\\p{N}]|-[\\p{L}\\p{N}])"

@@ -217,13 +217,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.textoSesion += t
             self.idsSesion.append(id); self.frasesSesion.append(t)
             self.idsVigilados = self.idsSesion; self.frasesVigiladas = self.frasesSesion
-            self.vigia.seguir(self.textoSesion)
+            if !self.enTerminal { self.vigia.seguir(self.textoSesion) }
             self.log("escribí \(t.count) caracteres")
         }
         // Mientras hablás, la frase en curso se escribe directo en tu app y se va
         // corrigiendo (sólo se borra y reescribe la parte que cambió).
         tuberia.alBorrador = { [weak self] t in
             guard let self, self.grabando || self.tuberia.ocupada else { return }
+            guard !self.enTerminal else { return }   // en terminales, sólo la frase final
             self.reemplazarProvisional(con: self.conEspacioInicial(t))
         }
         tuberia.alDescartar = { [weak self] in self?.reemplazarProvisional(con: "") }
@@ -338,6 +339,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var provisional = ""
 
     /// Escribe `nuevo` en lugar del borrador actual: borra sólo lo que difiere y teclea el resto.
+    /// Terminales (OpenCode, Claude Code en Ghostty…): las apps de terminal reciben mal las
+    /// teclas sintéticas (se perdían comas y signos) y su "campo" es la pantalla entera, así que
+    /// ahí el texto se PEGA, sin borradores, y el vigía no aprende.
+    static let terminales: Set = ["Ghostty", "Terminal", "iTerm2", "iTerm", "Warp", "kitty", "Alacritty", "WezTerm", "Hyper", "Tabby"]
+    var enTerminal: Bool { AppDelegate.terminales.contains(tuberia.app) }
+
     func reemplazarProvisional(con nuevo: String) {
         let a = Array(provisional), b = Array(nuevo)
         var comun = 0
@@ -345,7 +352,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard comun < a.count || comun < b.count else { return }
         escribiendo = true
         Escritor.borrar(a.count - comun)
-        Escritor.escribir(String(b[comun...]))
+        if enTerminal, comun == a.count { Escritor.pegar(String(b[comun...])) }
+        else { Escritor.escribir(String(b[comun...])) }
         provisional = nuevo
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.escribiendo = false }
     }
