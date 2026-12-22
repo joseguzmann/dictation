@@ -347,6 +347,14 @@ final class Glosario {
         return r
     }
 
+    /// Palabras de 4+ letras que no existen (ni español, ni inglés, ni tu vocabulario):
+    /// "Medreview", "GONGOPEENCOS". Sirve para notar cuándo Whisper inventó.
+    func inventadas(_ t: String) -> Int {
+        t.split(whereSeparator: { !$0.isLetter }).map(String.init).filter { w in
+            w.count >= 4 && formaPorPlano[Glosario.plano(w)] == nil && !esPalabraReal(w)
+        }.count
+    }
+
     // MARK: normalización
 
     static func minus(_ s: String) -> String { s.lowercased().folding(options: .diacriticInsensitive, locale: nil) }

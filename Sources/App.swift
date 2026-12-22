@@ -79,7 +79,15 @@ final class Tuberia {
 
     private func procesarFinal(_ m: [Float], previo: String, gen: Int) {
         let t0 = Date()
-        let crudo = whisper.transcribir(m, prompt: glosario.prompt(contexto: contexto, previo: previo)) ?? ""
+        var crudo = whisper.transcribir(m, prompt: glosario.prompt(contexto: contexto, previo: previo)) ?? ""
+        // Con audio corto la lista de términos puede desorientar a Whisper ("Me refiero con
+        // OpenCode" → "Medreview Europe, GONGOPEENCOS"). Si inventó palabras, se repite sin
+        // prompt y gana la versión con menos palabras inexistentes.
+        if Double(m.count) / 16000 <= 4, glosario.inventadas(crudo) > 0,
+           let sin = whisper.transcribir(m, prompt: ""), !sin.isEmpty,
+           glosario.inventadas(sin) < glosario.inventadas(crudo) {
+            crudo = sin
+        }
         let descartar = { DispatchQueue.main.async { self.alDescartar?() } }
         guard !crudo.isEmpty, !esBasura(crudo) else { descartar(); return }
         let corregido = glosario.corregir(crudo)
